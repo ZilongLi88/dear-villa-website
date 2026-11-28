@@ -30,6 +30,57 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+.dev.vars*
+
+# private keys and local credential stores
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_ecdsa
+id_ed25519
+credentials
+credentials.*
+service-account*.json
+service_account*.json
+/.aws/
+/.secrets/
+
+# local databases and backups (keep versioned drizzle/*.sql migrations)
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.dump
+*.sql.gz
+*.sql.zip
+*.backup
+*.bak
+backup*.sql
+*-backup.sql
+*_backup.sql
+dump*.sql
+/backups/
+
+# runtime state and temporary files
+/.miniflare/
+/.cache/
+/tmp/
+/temp/
+/logs/
+*.log
+*.pid
+*.pid.lock
+*.tmp
+*.tmp-*
+*.temp
+*.swp
+*.swo
+*~
 
 # vercel
 .vercel
@@ -41,3 +92,6 @@ tsconfig.tsbuildinfo
 /.wrangler/
 /outputs/
 /work/
+
+# isolated local/CI test build artifacts
+/.test-build/

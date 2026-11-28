@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 async function render(pathname = "/") {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
+  const workerUrl = new URL("../.test-build/server/index.js", import.meta.url);
   workerUrl.searchParams.set(
     "test",
     `${process.pid}-${Date.now()}-${pathname}`,

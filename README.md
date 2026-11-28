@@ -1,98 +1,182 @@
-# vinext-starter
+# Dear Villa Estate
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+A bilingual website for Dear Villa, a private estate in Whitford, Auckland. Visitors can explore accommodation, tea experiences, private dining, and international programmes, then submit an enquiry through a server-side API.
 
-## Prerequisites
+The project combines responsive React interfaces with Cloudflare Workers, database persistence, bot protection, and transactional email. This README describes the implemented application; the documents under `docs/` include earlier plans and future requirements.
 
-- Node.js `>=22.13.0`
+## Implemented features
 
-## Quick Start
+- Dedicated pages for Home, About, Accommodation, Tea Room, Private Dining, International Programs, and Contact.
+- English and Simplified Chinese content, with language preference stored in the browser and the document language updated on selection.
+- Shared desktop and mobile navigation driven by a typed configuration.
+- A manual image carousel with keyboard and touch controls.
+- Responsive AVIF imagery, including mobile-specific hero sources on selected pages.
+- An enquiry form with client and server validation, Turnstile verification, database storage, and administrator/customer emails.
+
+Membership is hidden from navigation. Booking, payments, a CMS, and an authenticated administration area are not implemented. Paths without a dedicated page currently render a structure-preview fallback through the catch-all route; they are not complete feature pages or explicit 404s.
+
+## Technology stack
+
+| Area | Implementation |
+| --- | --- |
+| UI | React 19.2.6, TypeScript 5.9.3 |
+| Framework and build | vinext 0.0.50, Vite 8.0.13, Next.js-compatible App Router APIs |
+| Styling | Tailwind CSS 4.2.1 through PostCSS, custom CSS and design tokens |
+| Translation | i18next and react-i18next |
+| Runtime | Cloudflare Workers and the Cloudflare Vite plugin |
+| Database | Cloudflare D1 (SQLite), Drizzle ORM 0.45.2, Drizzle Kit migrations |
+| Abuse prevention | Cloudflare Turnstile and Workers rate limiting |
+| Email | Resend REST API through native `fetch` |
+| Quality tools | Node.js test runner, strict assertions, ESLint 9 |
+
+The package includes Next.js 16.2.6, but development and builds run through **vinext**, not the Next.js CLI. `react-router-dom` is installed but application navigation uses `next/link` and `next/navigation`.
+
+## System architecture
+
+```mermaid
+flowchart TD
+    Browser[Browser] --> Worker[Cloudflare Worker / vinext]
+    Worker --> Pages[App Router pages and shared SiteShell]
+    Worker --> Assets[Static assets / image optimisation]
+    Browser --> API[POST /api/enquiries]
+    API --> Checks[Rate limit, validation and Turnstile]
+    Checks --> D1[(D1 via Drizzle)]
+    D1 --> Email[Resend: administrator notification then customer confirmation]
+```
+
+`app/page.tsx` and `app/[...slug]/page.tsx` render a shared client component, `SiteShell`, which selects page content using the pathname. Translation resources, structured page content, and navigation configuration live separately from page components.
+
+The Worker delegates application requests to vinext and handles `/_vinext/image` through Cloudflare's Images binding. Static assets are built into `dist/client`.
+
+## Enquiry API
+
+**`POST /api/enquiries`** accepts JSON with these fields:
+
+| Field | Validation |
+| --- | --- |
+| `fullName` | Required, trimmed, up to 100 characters |
+| `email` | Required, email-format check, up to 254 characters |
+| `enquiryType` | `accommodation`, `weddings`, `corporateEvents`, `internationalPrograms`, or `general` |
+| `language` | `en` or `zh-CN` |
+| `turnstileToken` | Required, up to 2,048 characters; verified server-side |
+| `phone` | Optional, up to 40 characters |
+| `preferredDate` | Optional, valid calendar date in `YYYY-MM-DD` format |
+| `guests` | Optional integer from 1 to 100; numeric strings are accepted |
+| `message` | Optional, up to 4,000 characters |
+
+Unknown fields are rejected. Empty optional values are normalised to `null`.
+
+A successful insert returns HTTP `201`:
+
+```json
+{ "success": true, "message": "Enquiry received" }
+```
+
+Error responses include `400` for invalid JSON or fields, `403` for failed verification, `413` for an oversized body, `415` for an unsupported content type, `429` for rate limiting, `503` for unavailable Turnstile configuration, and `500` for unexpected submission failures. Rate-limited responses include `Retry-After: 60`.
+
+After storage, the API attempts an administrator notification and then a customer confirmation in the selected language. The administrator email uses the customer's address as Reply-To. Each email request has a five-second timeout. Email failures are logged without reversing the insert or changing the successful response. Delivery is awaited within the request; there is no background queue, automatic retry, or delivery-status record.
+
+## Database persistence
+
+The `enquiries` table stores an auto-incrementing ID, name, email, optional phone, enquiry type, preferred date, guest count, message, and creation timestamp. The timestamp is generated by Drizzle application code. Language and Turnstile tokens are not stored in this table.
+
+- Schema: [`db/schema.ts`](db/schema.ts)
+- D1 adapter: [`db/index.ts`](db/index.ts)
+- Initial migration: [`drizzle/0000_regular_ghost_rider.sql`](drizzle/0000_regular_ghost_rider.sql)
+
+`npm run db:generate` generates migration files after schema changes. Applying migrations to the intended D1 database is a separate operational step; the direct deployment script does not explicitly apply them. There is no public API for reading, updating, or deleting enquiries. The notes API under `examples/d1/` is example code outside the active route tree.
+
+## Security mechanisms
+
+- Server-side Turnstile checks validate success, the `contact_enquiry` action, and configured production hostnames.
+- Production builds reject a missing Turnstile site key or the designated local-test site key. The route rejects the local-test secret on non-local requests.
+- The Workers rate limiter is configured for five requests per 60 seconds, keyed by `cf-connecting-ip`.
+- The handler limits request bodies to 16 KiB while streaming and validates allowed fields, types, lengths, and values before inserting.
+- Email HTML escapes user-supplied values. Runtime credentials remain server-side; operational errors do not include provider credentials or enquiry contents.
+
+Public pages and the enquiry API do not require account authentication. `app/chatgpt-auth.ts` contains unused starter helpers; it is not an active access-control layer. Application-level security-header configuration, explicit origin/CSRF checks, and automated data retention/deletion are not implemented.
+
+## Local development and configuration
+
+Use Node.js **22.13.0 or newer** and npm:
 
 ```bash
-npm install
+npm ci
 npm run dev
+```
+
+Development config uses Cloudflare's local-test Turnstile keys. Full enquiry submission additionally needs a working D1 binding and rate limiter; emails require Resend configuration.
+
+**Database setup:** `vite.config.ts` contains project-specific Cloudflare configuration and sets D1 `remote: true`. Review and replace the binding with your own development database before submitting test enquiries. Do not assume development writes use an isolated local database.
+
+| Configuration | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Public site key supplied to the build process and embedded in the client bundle |
+| `TURNSTILE_SECRET_KEY` | Server-side Turnstile secret |
+| `TURNSTILE_EXPECTED_HOSTNAMES` | Comma-separated allowed verification hostnames for non-local requests |
+| `RESEND_API_KEY` | Server-side email provider credential |
+| `ENQUIRY_NOTIFICATION_EMAIL` | Administrator notification destination |
+| `DB`, `CONTACT_RATE_LIMITER`, `ASSETS`, `IMAGES` | Cloudflare resource bindings configured in Vite |
+
+Supply the public site key in the shell environment before a production build; the Vite config reads it from `process.env`. Store local runtime secrets in ignored local configuration and production secrets in the hosting environment. Never put server secrets in client-prefixed variables or commit them.
+
+## Automated testing
+
+```bash
+npm run lint
+npm test
+```
+
+`npm test` runs `npm run build:test` followed by `node --test tests/*.test.mjs`. No Cloudflare account, production site key, or provider secrets are needed. The test build uses the documented Cloudflare local-test site key (`1x00000000000000000000AA`); API tests mock verification and email delivery.
+
+`build:test` invokes a separate `vite.test.config.ts` in test mode. Its launcher passes a minimal environment and supplies an empty temporary environment-file directory, preventing inherited provider credentials and project `.env` files from entering the build. The same Worker entry point and application source are compiled into ignored `.test-build/` output, separate from production `dist/`.
+
+Test output has no Wrangler/Sites deployment manifest, remote resource bindings, or domain configuration. Its server entry refuses to load outside the Node test runner. `npm run deploy` still builds through the original production configuration and deploys only `dist/server/wrangler.json`. Never publish `.test-build/` as a website or deployment artifact.
+
+The [GitHub Actions CI workflow](.github/workflows/ci.yml) runs on pushes to `main` and pull requests targeting `main`. It uses Node.js 24, installs dependencies with `npm ci`, then runs `npm run lint` and the complete `npm test` suite. Superseded runs for the same branch or pull request are cancelled. The workflow has read-only repository permissions, does not persist checkout credentials, uses no production secrets, and has no deployment or artifact-upload steps.
+
+The suite contains:
+
+| Test file | Coverage |
+| --- | --- |
+| `tests/enquiries.test.mjs` | Validation, rate-limit handling, Turnstile hostname checks, persistence/email ordering, email failure handling, escaping, and bilingual confirmations |
+| `tests/rendered-html.test.mjs` | Built Worker HTML, direct route responses, translated copy, form markup, navigation configuration, carousel markup, and responsive image sources |
+| `tests/turnstile-build-config.test.mjs` | Public-key injection assertions, executable production-key rejection checks, and test-artifact deployment safeguards |
+
+API tests inject mocked database, verification, rate-limit, and email dependencies. Rendered HTML tests invoke the test-built Worker under Node with stubbed bindings. The test build does not run the Cloudflare packaging plugin and is not a production deployment validation. These checks do not verify live provider delivery, real D1 writes, or browser interaction. Some UI checks inspect source patterns rather than executing interactions. No browser end-to-end suite is included.
+
+## Deployment architecture
+
+The configured target is Cloudflare Workers with Node.js compatibility, D1, static assets, Images, rate limiting, and observability enabled. Configuration includes the `dearvilla.com` and `www.dearvilla.com` custom domains, plus Workers development and preview URLs.
+
+```bash
 npm run build
 ```
 
-This starter does not use `wrangler.jsonc`.
+The build produces client assets and a server bundle with generated `dist/server/wrangler.json`; there is no root Wrangler config file. A custom Vite plugin also copies Sites hosting metadata and migrations into `dist/.openai`.
 
-## Included Shape
+For a separately configured Cloudflare account, `npm run deploy` builds and invokes Wrangler against the generated configuration. Before using it, configure your own resources, domains, secrets, Turnstile hostname allowlist, email sender, and database migrations. Repository configuration is not evidence of current live service health.
 
-- edit site code under `app/`
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/schema.ts` starts intentionally empty
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
+## Engineering decisions and trade-offs
 
-## Workspace Auth Headers
+- **Persistence before notifications:** enquiry data survives email-provider failures, at the cost of needing a separate operational process to investigate failed notifications.
+- **Dependency-injected API handler:** validation and sequencing can be tested without network services; live integration still needs separate verification.
+- **Shared route shell:** consistent navigation and layout with simple page selection; undeveloped paths currently use a preview fallback rather than a dedicated not-found page.
+- **Content separated from presentation:** translation files and structured content make bilingual copy and image assignments easier to maintain.
+- **Browser-persisted language:** switching languages preserves the route; locale-specific URLs and translated server metadata are not implemented. Initial document language and shared metadata are English.
+- **Explicit public-key injection:** Vite embeds the intended Turnstile site key while server credentials remain runtime-only.
 
-OpenAI workspace sites can read the current user's email from
-`oai-authenticated-user-email`.
+## Repository guide
 
-SIWC-authenticated workspace sites may also receive
-`oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty
-`name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by
-`oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
-
-Treat the full name as optional and fall back to email when it is absent:
-
-```tsx
-import { headers } from "next/headers";
-
-export default async function Home() {
-  const requestHeaders = await headers();
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
+```text
+app/components/       Page UI, shared shell, carousel and Turnstile widget
+app/content/          Structured page content and image assignments
+app/locales/          English and Simplified Chinese text
+app/api/enquiries/    Route adapter, validation workflow and email integration
+db/                   Drizzle schema and D1 adapter
+drizzle/              SQL migrations and migration metadata
+worker/               Cloudflare Worker entry point
+build/                Sites artifact packaging plugin
+tests/                Node.js automated tests
+assets/images/        Estate photography
 ```
-
-## Optional Dispatch-Owned ChatGPT Sign-In
-
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs
-optional or required ChatGPT sign-in:
-
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send
-  anonymous visitors through Sign in with ChatGPT.
-- Use `chatGPTSignInPath(returnTo)` and `chatGPTSignOutPath(returnTo)` for
-  browser links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in
-  or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because
-  they depend on per-request identity headers.
-
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the
-OAuth cookies, and identity header injection. Do not implement app routes for
-those reserved paths. Routes that do not import and call the helper remain
-anonymous-compatible.
-
-SIWC establishes identity only; it does not prove workspace membership. Use the
-Sites hosting platform's access policy controls for workspace-wide restrictions,
-or enforce explicit server-side membership or allowlist checks.
-
-Use SIWC for account pages, user-specific dashboards, saved records, and write
-actions tied to the current ChatGPT user. Leave public content anonymous.
-
-## Useful Commands
-
-- `npm run dev`: start local development
-- `npm run build`: verify the vinext build output
-- `npm test`: build the starter and verify its rendered loading skeleton
-- `npm run db:generate`: generate Drizzle migrations after schema changes
-
-## Learn More
-
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
