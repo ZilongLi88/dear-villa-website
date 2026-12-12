@@ -67,15 +67,18 @@ test("provides matching English and Simplified Chinese About translations", asyn
   assert.equal(instance.t("aboutPage.final.secondary"), "联系我们");
 });
 
-test("renders the localized accessible Contact enquiry form", async () => {
+test("renders Contact details with online enquiries temporarily unmounted", async () => {
   const response = await render("/contact");
   const html = await response.text();
   const component = await readFile(new URL("../app/components/ContactPage.tsx", import.meta.url), "utf8");
 
   assert.doesNotMatch(html, /contactPage\.[a-zA-Z0-9_.]+/);
+  assert.equal(response.status, 200);
   assert.match(html, /Contact Us/);
+  assert.match(html, /245 Broomfields Road/);
+  assert.doesNotMatch(html, /<form|turnstile-widget|Share a few details with us/);
   for (const name of ["fullName", "email", "phone", "enquiryType", "preferredDate", "guests", "message"]) {
-    assert.match(html, new RegExp(`name="${name}"`));
+    assert.doesNotMatch(html, new RegExp(`name="${name}"`));
   }
   assert.match(component, /aria-invalid/);
   assert.match(component, /status === "sending" \|\| status === "success"/);
@@ -244,5 +247,28 @@ test("provides English and Simplified Chinese navigation labels", async () => {
   ]) {
     assert.match(english, new RegExp(`${key}:`));
     assert.match(chinese, new RegExp(`${key}:`));
+  }
+});
+
+// Temporary shutdown regression: remove when restoring enquiry submissions.
+test("rejects direct enquiry submissions before body parsing or external services", async () => {
+  const { default: worker } = await import("../.test-build/server/index.js");
+  let serviceCalls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { serviceCalls++; throw new Error("Unexpected external request"); };
+  const env = new Proxy({}, { get(_target, key) { if (key === "ASSETS") return undefined; serviceCalls++; throw new Error("Unexpected binding access"); } });
+  try {
+    for (const body of [JSON.stringify({ fullName: "Test", email: "test@example.com", enquiryType: "general", language: "en", turnstileToken: "test-token" }), "{invalid", ""]) {
+      const response = await worker.fetch(new Request("http://localhost/api/enquiries", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body,
+      }), env, { waitUntil() {}, passThroughOnException() {} });
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), {
+        success: false, code: "service_unavailable", message: "Enquiry service is unavailable",
+      });
+    }
+    assert.equal(serviceCalls, 0, "No Turnstile, database, rate limiter, or email services should run");
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });

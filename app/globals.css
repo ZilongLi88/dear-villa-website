@@ -2126,3 +2126,6 @@ a {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Temporary: collapse the absent enquiry column; remove when restoring the form. */
+.contact-main:not(:has(.enquiry-form)) { grid-template-columns:minmax(0,1fr); }

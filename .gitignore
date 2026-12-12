@@ -95,3 +95,5 @@ tsconfig.tsbuildinfo
 
 # isolated local/CI test build artifacts
 /.test-build/
+
+/Dear Villa/
