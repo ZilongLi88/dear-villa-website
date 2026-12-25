@@ -75,9 +75,7 @@ test("test artifacts contain no Cloudflare or Sites deployment configuration", a
   const clientFiles = files.filter((file) => file.startsWith("client/") && file.endsWith(".js"));
   const bundles = await Promise.all(clientFiles.map((file) =>
     readFile(new URL(`../.test-build/${file}`, import.meta.url), "utf8")));
-  // Temporary: the unmounted enquiry form lets the bundler omit Turnstile.
-  // Restore the local-key inclusion assertion when restoring the form.
-  assert.ok(bundles.every((bundle) => !bundle.includes("challenges.cloudflare.com/turnstile")), "disabled form does not load Turnstile");
+  assert.ok(bundles.some((bundle) => bundle.includes("1x00000000000000000000AA")), "client embeds the documented local key");
 });
 
 test("deployment always rebuilds using the unchanged production path", async () => {

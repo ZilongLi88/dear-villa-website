@@ -7,12 +7,6 @@ const TURNSTILE_LOCAL_TEST_SECRET = "1x0000000000000000000000000000000AA";
 const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 export async function POST(request: Request) {
-  // Temporary: remove this 503 return to restore the original processing below.
-  return Response.json(
-    { success: false, code: "service_unavailable", message: "Enquiry service is unavailable" },
-    { status: 503 },
-  );
-
   try {
     const { env } = await import("cloudflare:workers");
     const secret = env.TURNSTILE_SECRET_KEY;

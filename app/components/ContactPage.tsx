@@ -111,16 +111,14 @@ export function ContactPage() {
         <div className="contact-introduction">
           <h2>{t("contactPage.introduction.title")}</h2>
           <p>{t("contactPage.introduction.body1")}</p>
-          {/* Temporarily omit the form invitation; restore this paragraph with the form. */}
-          {/* <p>{t("contactPage.introduction.body2")}</p> */}
+          <p>{t("contactPage.introduction.body2")}</p>
           <div className="contact-details">
             <h3>{t("contactPage.details.title")}</h3>
             <p className="contact-label">{t("contactPage.details.address")}</p>
             <address>245 Broomfields Road<br />Whitford, 2571</address>
           </div>
         </div>
-        {/* Temporarily unmount enquiries (including Turnstile); remove false && to restore. */}
-        {false && <form className="enquiry-form" onSubmit={submit} noValidate>
+        <form className="enquiry-form" onSubmit={submit} noValidate>
           <div className="form-field"><label htmlFor="fullName">{t("contactPage.fields.fullName")} <span>*</span></label><input id="fullName" name="fullName" autoComplete="name" maxLength={100} {...field("fullName")} />{errors.fullName && <p id="fullName-error" className="field-error">{errors.fullName}</p>}</div>
           <div className="form-field"><label htmlFor="email">{t("contactPage.fields.email")} <span>*</span></label><input id="email" name="email" type="email" autoComplete="email" maxLength={254} {...field("email")} />{errors.email && <p id="email-error" className="field-error">{errors.email}</p>}</div>
           <div className="form-field"><label htmlFor="phone">{t("contactPage.fields.phone")}</label><input id="phone" name="phone" type="tel" autoComplete="tel" maxLength={40} /></div>
@@ -136,7 +134,7 @@ export function ContactPage() {
             <button type="submit" className="button button-primary" disabled={status === "sending" || status === "success" || !turnstileToken}>{t(`contactPage.submit.${status === "sending" ? "sending" : status === "success" ? "success" : "idle"}`)}</button>
             <div className="form-status" aria-live="polite">{status === "success" && t("contactPage.status.success")}{status === "error" && t(`contactPage.status.${statusMessage}`)}</div>
           </div>
-        </form>}
+        </form>
       </section>
     </main>
     <Footer />
